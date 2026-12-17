@@ -1,0 +1,65 @@
+# Положить в репозиторий как .github/workflows/tg-fetch.yml (репозиторий ПРИВАТНЫЙ).
+# Секреты репозитория (Settings -> Secrets and variables -> Actions):
+#   TG_API_ID, TG_API_HASH, TG_SESSION
+# Запуск:  gh workflow run tg-fetch.yml -f posts="https://t.me/news_climate25/1234"
+# Забрать: gh run download <run-id> -n clips -D clips
+name: tg-fetch
+
+on:
+  workflow_dispatch:
+    inputs:
+      posts:
+        description: "Ссылки на посты, номера или диапазоны через пробел"
+        required: false
+        default: ""
+      last:
+        description: "Или последние N постов канала (0 = не использовать)"
+        required: false
+        default: "0"
+      channel:
+        description: "Канал по умолчанию"
+        required: false
+        default: "news_climate25"
+      max_mb:
+        description: "Пропускать файлы крупнее (МБ)"
+        required: false
+        default: "1000"
+
+# Одна сессия не должна работать в двух местах одновременно
+# (иначе Telegram может отозвать её с ошибкой AUTH_KEY_DUPLICATED).
+concurrency:
+  group: tg-session
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install "telethon>=1.36,<2" cryptg
+      - name: Download clips
+        env:
+          TG_API_ID: ${{ secrets.TG_API_ID }}
+          TG_API_HASH: ${{ secrets.TG_API_HASH }}
+          TG_SESSION: ${{ secrets.TG_SESSION }}
+          IN_POSTS: ${{ inputs.posts }}
+          IN_LAST: ${{ inputs.last }}
+          IN_CHANNEL: ${{ inputs.channel }}
+          IN_MAXMB: ${{ inputs.max_mb }}
+        run: >
+          python tg_fetch.py --out clips
+          --channel "$IN_CHANNEL" --posts "$IN_POSTS"
+          --last "$IN_LAST" --max-mb "$IN_MAXMB"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: clips
+          path: clips/
+          retention-days: 2       # клипы не копятся в хранилище GitHub
+          compression-level: 0    # mp4 и так сжат
